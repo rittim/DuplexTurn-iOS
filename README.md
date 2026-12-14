@@ -21,7 +21,7 @@ A native SwiftUI full-duplex voice assistant client for iOS (**iOS 18+**, zero t
 Install `duplexturn` (from the main DuplexTurn repo) and the server requirements:
 
 ```bash
-pip install -e /path/to/DuplexTurn
+pip install "duplexturn[hub]"
 pip install -r server/requirements.txt
 ```
 
@@ -29,13 +29,13 @@ Run against **Ollama** (local), **OpenAI**, or any OpenAI-compatible endpoint:
 
 ```bash
 # Example A: Local Ollama
-export DUPLEXTURN_MODEL=/path/to/DuplexTurn/weights/duplexturn-nano/onnx
+export DUPLEXTURN_MODEL=neilonix88/DuplexTurn
 export LLM_BASE_URL=http://localhost:11434/v1
 export LLM_MODEL=llama3.2
 python server/voice_assistant_server.py
 
 # Example B: OpenAI
-export DUPLEXTURN_MODEL=/path/to/DuplexTurn/weights/duplexturn-nano/onnx
+export DUPLEXTURN_MODEL=neilonix88/DuplexTurn
 export LLM_BASE_URL=https://api.openai.com/v1
 export LLM_API_KEY=sk-...
 export LLM_MODEL=gpt-4o-mini
