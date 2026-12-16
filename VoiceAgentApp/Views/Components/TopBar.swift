@@ -93,11 +93,34 @@ struct SettingsGlyph: View {
     }
 }
 
+/// The DuplexTurn overlapping two-circle Venn mark (lilac + coral + luminous overlap).
+struct DuplexTurnMark: View {
+    var size: CGFloat = 16
+
+    var body: some View {
+        Canvas { ctx, canvasSize in
+            let r = canvasSize.height / 2
+            let cy = r
+            let left = Path(ellipseIn: CGRect(x: 0, y: 0, width: r * 2, height: r * 2))
+            let right = Path(ellipseIn: CGRect(x: canvasSize.width - r * 2, y: 0, width: r * 2, height: r * 2))
+            ctx.fill(left, with: .color(Theme.lilac))
+            ctx.fill(right, with: .color(Theme.coral))
+            ctx.clip(to: left)
+            ctx.fill(right, with: .color(.white))
+        }
+        .frame(width: size * 1.6, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 #Preview {
     TopBar {
         RoundGlassButton(label: "Transcript", action: {}) { TranscriptGlyph() }
     } center: {
-        Text(verbatim: "Nova").font(.headline)
+        HStack(spacing: 7) {
+            DuplexTurnMark(size: 15)
+            Text(verbatim: "DuplexTurn").font(.headline)
+        }
     } onSettings: {}
     .frame(maxHeight: .infinity, alignment: .top)
     .background(.black)

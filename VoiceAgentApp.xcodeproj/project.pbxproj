@@ -319,7 +319,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nova;
+				INFOPLIST_KEY_CFBundleDisplayName = DuplexTurn;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Nova connects to your voice assistant when its address is on your home network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Nova hears you through the microphone while a conversation is open, and streams it to your voice assistant at home.";
@@ -359,7 +359,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = Nova;
+				INFOPLIST_KEY_CFBundleDisplayName = DuplexTurn;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Nova connects to your voice assistant when its address is on your home network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Nova hears you through the microphone while a conversation is open, and streams it to your voice assistant at home.";

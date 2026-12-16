@@ -140,7 +140,7 @@ nonisolated struct ConversationState: Sendable, Equatable {
     private mutating func apply(_ message: ServerMessage, at now: TimeInterval) {
         switch message {
         case .ready(let info):
-            note = info.mouth ? "" : "Nova can't speak right now: the server has no voice."
+            note = info.mouth ? "" : "DuplexTurn can't speak right now: the server has no voice."
             if let wake = info.wake { self.wake = wake }
 
         case .wake(let wake):

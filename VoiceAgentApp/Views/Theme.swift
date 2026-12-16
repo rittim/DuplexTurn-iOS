@@ -28,9 +28,11 @@ enum Theme {
     /// The lit segment of a switcher.
     static let selection = Color.white.opacity(0.18)
 
-    /// The accent: Mira's violet (the asset catalog's AccentColor). `Color.accentColor` would follow the app's
-    /// white tint instead.
-    static let accent = Color(.sRGB, red: 167 / 255, green: 139 / 255, blue: 250 / 255)
+    /// The accent: DuplexTurn coral (matches the asset catalog's AccentColor). `Color.accentColor` would follow the
+    /// app's white tint instead.
+    static let accent = Color(.sRGB, red: 240 / 255, green: 91 / 255, blue: 47 / 255)
+    static let coral = Color(.sRGB, red: 224 / 255, green: 71 / 255, blue: 27 / 255)
+    static let lilac = Color(.sRGB, red: 233 / 255, green: 228 / 255, blue: 255 / 255)
 
     /// Muted.
     static let muted = Color(.sRGB, red: 1, green: 69 / 255, blue: 58 / 255)

@@ -112,7 +112,7 @@ struct MuteTests {
         #expect(model.orbActivity == .resting)
         #expect(model.conversation.log.isEmpty)
         #expect(model.caption == nil)
-        #expect(model.status == "Talk to Nova")
+        #expect(model.status == "Talk to DuplexTurn")
     }
 
     @Test("Talking while muted says so")

@@ -72,6 +72,6 @@ nonisolated struct AgentCharacter: Hashable, Sendable, Identifiable {
         return trimmed.isEmpty ? voice : trimmed
     }
 
-    /// Before the voice list arrives, the app talks to "Nova".
-    static let fallbackName = "Nova"
+    /// Before the voice list arrives, the app talks to "DuplexTurn".
+    static let fallbackName = "DuplexTurn"
 }

@@ -67,7 +67,7 @@ nonisolated enum MicrophoneMode: Int, Sendable, CaseIterable {
         switch self {
         case .standard: String(localized: "The system's usual voice processing.")
         case .wideSpectrum: String(localized: "Keeps the whole room: everyone and everything near the phone.")
-        case .voiceIsolation: String(localized: "Filters out background noise so only your voice reaches Nova.")
+        case .voiceIsolation: String(localized: "Filters out background noise so only your voice reaches DuplexTurn.")
         }
     }
 }

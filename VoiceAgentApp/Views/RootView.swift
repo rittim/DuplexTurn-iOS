@@ -26,11 +26,21 @@ struct RootView: View {
                     TranscriptGlyph()
                 }
             } center: {
-                Text(model.conversation.characterName)
-                    .font(.headline)
-                    .foregroundStyle(Theme.secondaryText)
-                    .lineLimit(1)
-                    .opacity(isFoldedLikeABook ? 0 : 1)
+                VStack(spacing: 1) {
+                    HStack(spacing: 7) {
+                        DuplexTurnMark(size: 15)
+                        Text(verbatim: "DuplexTurn")
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(Theme.primaryText)
+                    }
+                    if model.conversation.characterName != AgentCharacter.fallbackName {
+                        Text(model.conversation.characterName)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Theme.secondaryText)
+                    }
+                }
+                .lineLimit(1)
+                .opacity(isFoldedLikeABook ? 0 : 1)
             } onSettings: {
                 model.isSettingsPresented = true
             }
