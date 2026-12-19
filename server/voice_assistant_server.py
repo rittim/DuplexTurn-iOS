@@ -98,7 +98,7 @@ SYSTEM_PROMPT = os.environ.get(
     "SYSTEM_PROMPT",
     "You are Nova, a warm, natural, sharp voice assistant speaking aloud on a phone call. "
     "Keep replies concise and conversational (usually 1 to 3 short sentences unless asked for detail). "
-    "Never use markdown, bullet points, asterisks, emojis, or stage directions — write plain spoken text only.",
+    "Never use markdown, bullet points, asterisks, emojis, or stage directions; write plain spoken text only.",
 )
 
 app = FastAPI(title="DuplexTurn Voice Assistant Server")
@@ -151,8 +151,17 @@ def _transcribe_local(audio_16k: np.ndarray) -> str:
     return text
 
 
-def _nano_predict(user_ring: np.ndarray, agent_ring: np.ndarray | None) -> dict[str, Any]:
+def _nano_predict(
+    user_ring: np.ndarray,
+    agent_ring: np.ndarray | None,
+    stream_state: Any = None,
+    u_chunk: np.ndarray | None = None,
+    a_chunk: np.ndarray | None = None,
+    use_duplex: bool = False,
+) -> dict[str, Any]:
     with NANO_LOCK:
+        if stream_state is not None and getattr(NANO, "is_streaming_v2", False):
+            return NANO.step_stream(stream_state, u_chunk, a_chunk, use_duplex=use_duplex)
         return NANO.predict(user_ring, agent_ring)
 
 
@@ -268,6 +277,7 @@ class VoiceSession:
         }
         self.user_ring = np.zeros(WIN_SAMPLES, dtype=np.float32)
         self.agent_ring = np.zeros(WIN_SAMPLES, dtype=np.float32)
+        self.nano_state = NANO.create_stream_state() if (NANO is not None and getattr(NANO, "is_streaming_v2", False)) else None
         self.turn_chunks: list[np.ndarray] = []
         self.speech_blocks = 0
         self.silence_blocks = 0
@@ -491,6 +501,8 @@ class VoiceSession:
                     self.user_ring.fill(0.0)
                     self.agent_ring.fill(0.0)
                     self.user_ring[-MIC_BLOCK:] = u
+                    if self.nano_state is not None:
+                        self.nano_state.reset()
                 self.has_active_agent_audio = True
                 # Reveal each sentence's caption in sync with actual iPhone playback (150 ms lead-in)
                 ms = self.caption_milestones.get(reply_id)
@@ -549,8 +561,13 @@ class VoiceSession:
                     self.last_logged_lag_ms = self.echo_lag_ms
             lag_use = self.echo_lag_ms if self.echo_lag_ms is not None else 0.0
             a_snap = _shift_samples(a_raw, lag_use)
+            if lag_just_jumped and self.nano_state is not None:
+                self.nano_state.reset()
 
-        out = await asyncio.to_thread(_nano_predict, u_snap, a_snap)
+        hop_samples = MIC_BLOCK * HOP_BLOCKS
+        u_hop = u_snap[-hop_samples:].copy()
+        a_hop = a_snap[-hop_samples:].copy() if (use_duplex and a_snap is not None) else None
+        out = await asyncio.to_thread(_nano_predict, u_snap, a_snap, self.nano_state, u_hop, a_hop, use_duplex)
         p_end = float(out["eou"][0])
         p_bc = float(out["bargein"][1]) if use_duplex else 0.0
         p_int = float(out["bargein"][2]) if use_duplex else 0.0

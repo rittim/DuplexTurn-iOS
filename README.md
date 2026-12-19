@@ -2,7 +2,7 @@
 
 **Website & Live Browser Demo:** [duplexturn.ai](https://duplexturn.ai) | **Weights (Hugging Face):** [neilonix88/DuplexTurn](https://huggingface.co/neilonix88/DuplexTurn) | **Model & Python SDK:** [rittim/DuplexTurn](https://github.com/rittim/DuplexTurn)
 
-A native SwiftUI full-duplex voice assistant client for iOS (**iOS 18+**, zero third-party SPM dependencies) built as the companion mobile app for **DuplexTurn**, paired with a drop-in Python reference server (`server/voice_assistant_server.py`) powered by `DuplexTurn-Nano` (23.8 MB duplex / 21.0 MB EoU INT8 ONNX CPU) + any OpenAI-compatible LLM.
+A native SwiftUI full-duplex voice assistant client for iOS (**iOS 18+**, zero third-party SPM dependencies) built as the companion mobile app for **DuplexTurn**, paired with a drop-in Python reference server (`server/voice_assistant_server.py`) powered by `DuplexTurn-Nano v2.0` (24.5 MB duplex / 21.1 MB EoU INT8 ONNX CPU, 1.35 ms EoU / 1.66 ms duplex on 4 CPU threads) + any OpenAI-compatible LLM.
 
 ## Highlights
 
@@ -74,10 +74,10 @@ All multi-byte integers are **little-endian**.
 
 #### Text / JSON Frames
 - **Client → Server (plain text):**
-  - `voice:<id>` — switch voice
-  - `set:<name>:<value>` — update a live tuning slider
-  - `played:<reply_id>:<samples>` — sent once the speaker has finished playing the last sample of `reply_id`
-  - `wake:on` / `wake:off` — toggle wake-word standby
+  - `voice:<id>`: switch voice
+  - `set:<name>:<value>`: update a live tuning slider
+  - `played:<reply_id>:<samples>`: sent once the speaker has finished playing the last sample of `reply_id`
+  - `wake:on` / `wake:off`: toggle wake-word standby
 - **Server → Client (JSON):**
   - `{"type": "ready", "mouth": true, "voices": [...], "voice": "...", "labels": {...}, "thresholds": {...}, "sliders": [...]}`
   - `{"type": "state", "state": "LISTEN"|"SPEAK", "p_end": 0.12, "yield": 0.03, "bc": 0.01}` (optional 80 ms meter updates)
