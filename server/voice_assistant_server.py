@@ -1,6 +1,6 @@
 """Reference Full-Duplex Voice Assistant Server for DuplexTurn-iOS.
 
-Connects DuplexTurn-Nano (23 MB INT8 ONNX CPU turn-taking & 2-channel echo-proof barge-in)
+Connects DuplexTurn-Nano (24.5 MB INT8 ONNX CPU turn-taking & 2-channel echo-proof barge-in)
 with any OpenAI-compatible LLM (OpenAI, Ollama, vLLM, LM Studio, llama.cpp), local Whisper STT,
 and Kokoro-82M 24 kHz TTS.
 
