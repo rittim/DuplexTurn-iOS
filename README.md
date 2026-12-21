@@ -2,7 +2,9 @@
 
 **Website & Live Browser Demo:** [duplexturn.ai](https://duplexturn.ai) | **Weights (Hugging Face):** [neilonix88/DuplexTurn](https://huggingface.co/neilonix88/DuplexTurn) | **Model & Python SDK:** [rittim/DuplexTurn](https://github.com/rittim/DuplexTurn)
 
-A native SwiftUI full-duplex voice assistant client for iOS (**iOS 18+**, zero third-party SPM dependencies) built as the companion mobile app for **DuplexTurn**, paired with a drop-in Python reference server (`server/voice_assistant_server.py`) powered by `DuplexTurn-Nano v2.0` (24.5 MB duplex / 21.1 MB EoU INT8 ONNX CPU, 1.35 ms EoU / 1.66 ms duplex on 4 CPU threads) + any OpenAI-compatible LLM.
+A native SwiftUI full-duplex voice assistant client for iOS (**iOS 18+**, zero third-party SPM dependencies) built as the companion mobile app for **DuplexTurn**, paired with a drop-in Python reference server (`server/voice_assistant_server.py`) powered by `DuplexTurn-Nano v2.1` (24.4 MB duplex / 21.0 MB EoU INT8 ONNX CPU, 40 ms native tick: `1.30 / 1.57 ms` isolated or `1.43 / 1.73 ms` dual-graph on 4 CPU threads, ~2x v2.0's per-second CPU cost because ticks fire every 40 ms) + any OpenAI-compatible LLM.
+
+> **Release status:** `DuplexTurn v2.1` is live on Hugging Face (`neilonix88/DuplexTurn`, pinned weights revision `bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8`). Set `DUPLEXTURN_MODEL=neilonix88/DuplexTurn` and `DUPLEXTURN_REVISION=bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8` (or point `DUPLEXTURN_MODEL` at a local v2.1 ONNX directory).
 
 ## Highlights
 
@@ -28,14 +30,16 @@ pip install -r server/requirements.txt
 Run against **Ollama** (local), **OpenAI**, or any OpenAI-compatible endpoint:
 
 ```bash
-# Example A: Local Ollama
+# Example A: Local Ollama (auto-downloads Nano v2.1 from Hugging Face)
 export DUPLEXTURN_MODEL=neilonix88/DuplexTurn
+export DUPLEXTURN_REVISION=bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8
 export LLM_BASE_URL=http://localhost:11434/v1
 export LLM_MODEL=llama3.2
 python server/voice_assistant_server.py
 
 # Example B: OpenAI
 export DUPLEXTURN_MODEL=neilonix88/DuplexTurn
+export DUPLEXTURN_REVISION=bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8
 export LLM_BASE_URL=https://api.openai.com/v1
 export LLM_API_KEY=sk-...
 export LLM_MODEL=gpt-4o-mini
@@ -80,7 +84,7 @@ All multi-byte integers are **little-endian**.
   - `wake:on` / `wake:off`: toggle wake-word standby
 - **Server → Client (JSON):**
   - `{"type": "ready", "mouth": true, "voices": [...], "voice": "...", "labels": {...}, "thresholds": {...}, "sliders": [...]}`
-  - `{"type": "state", "state": "LISTEN"|"SPEAK", "p_end": 0.12, "yield": 0.03, "bc": 0.01}` (optional 80 ms meter updates)
+  - `{"type": "state", "state": "LISTEN"|"SPEAK", "p_end": 0.12, "yield": 0.03, "bc": 0.01}` (40 ms meter updates on v2.1; 80 ms on v2.0)
   - `{"type": "endpoint", "transcript": "user speech"}` (user turn finalized)
   - `{"type": "reply", "text": "cumulative assistant reply text"}` (playback-synced captions)
   - `{"type": "barge"}` (flush speaker playback immediately)
@@ -91,9 +95,9 @@ All multi-byte integers are **little-endian**.
 ## Key Server Notes for 2-Channel Echo-Proof Barge-In
 
 `server/voice_assistant_server.py` implements three patterns that proved essential on real iPhone speakerphone audio with hardware AEC turned off:
-1. **Clear the rolling `user_ring` when the agent starts speaking** (and again on the first played sample), so speech from the user's finished turn doesn't sit unmatched beside a zero-padded `agent_ring`.
-2. **Keep `agent_ring` aligned within `−20 ms` to `+80 ms` of the mic echo:** `voice_assistant_server.py` uses `[reply_id, reply_sample]` plus a fast 10 ms RMS envelope cross-correlation delay aligner (`±450 ms`) to absorb residual speakerphone/Bluetooth latency automatically.
-3. **3-tick (`240 ms`) barge-in confirmation + `p_int > p_bc`:** ignores short backchannels (*"mm-hm"*, *"yeah"*) and single-frame spikes while still cutting off cleanly on real interruptions.
+1. **Clear the rolling `user_ring` and `agent_hist` when the agent starts speaking** (and again on the first played sample), replacing `nano_state` atomically and bumping `epoch` so an in-flight worker tick can never overwrite fresh state.
+2. **Zero-free lag alignment (`agent_hist = 6.5 s`) with negative-lag clamping:** `voice_assistant_server.py` uses `[reply_id, reply_sample]` plus a fast 10 ms RMS envelope cross-correlation delay aligner (`0..450 ms`, clamping negative estimates to `0 ms` so streaming hops are never zero-filled) sliced from an extra 0.5 s reference buffer without resetting KV state on lag jumps.
+3. **320 ms start-of-reply warm-up gate + 3-tick (`120 ms` at 40 ms) barge-in confirmation + `p_int > p_bc`:** suppresses echo-onset bursts and ignores short backchannels (*"mm-hm"*, *"yeah"*) while cutting off cleanly on real interruptions.
 
 ---
 

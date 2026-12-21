@@ -48,13 +48,16 @@ log = logging.getLogger("duplexturn-voice")
 MIC_SR = 16_000
 REPLY_SR = 24_000
 MIC_BLOCK = 320       # 20 ms @ 16 kHz
-HOP_BLOCKS = 4        # 80 ms hop (1,280 samples)
+HOP_BLOCKS = 2        # default 40 ms hop for Nano v2.1 (auto-adjusts to 4 = 80 ms for v2.0/v1.0)
 WIN_SAMPLES = 96_000  # 6.0 s rolling window for DuplexTurn-Nano
+HIST_EXTRA = 8_000    # 0.5 s extra agent reference history for zero-free lag alignment (> 450 ms max lag)
+BARGEIN_WARMUP_MS = 320.0  # start-of-reply warm-up gate suppressing echo-onset bursts
 
 # ---------------------------------------------------------------------------
 # Configuration via environment variables (no hardcoded hosts or secrets)
 # ---------------------------------------------------------------------------
 DUPLEXTURN_MODEL = os.environ.get("DUPLEXTURN_MODEL", "weights/duplexturn-nano/onnx")
+DUPLEXTURN_REVISION = os.environ.get("DUPLEXTURN_REVISION") or None
 NANO_THREADS = int(os.environ.get("NANO_THREADS", "4"))
 
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "http://localhost:11434/v1").rstrip("/")
@@ -158,11 +161,12 @@ def _nano_predict(
     u_chunk: np.ndarray | None = None,
     a_chunk: np.ndarray | None = None,
     use_duplex: bool = False,
-) -> dict[str, Any]:
+) -> list[dict[str, Any]]:
     with NANO_LOCK:
         if stream_state is not None and getattr(NANO, "is_streaming_v2", False):
-            return NANO.step_stream(stream_state, u_chunk, a_chunk, use_duplex=use_duplex)
-        return NANO.predict(user_ring, agent_ring)
+            outs = NANO.step_stream_ticks(stream_state, u_chunk, a_chunk, use_duplex=use_duplex)
+            return outs if outs else [stream_state.last_out]
+        return [NANO.predict(user_ring, agent_ring)]
 
 
 def _estimate_echo_lag_ms(u: np.ndarray, a: np.ndarray, max_lag_ms: int = 450) -> tuple[float, float]:
@@ -210,6 +214,18 @@ def _shift_samples(x: np.ndarray, lag_ms: float) -> np.ndarray:
     return out
 
 
+def _align_reference(hist: np.ndarray, lag_ms: float, win: int) -> np.ndarray:
+    """Slice `win` samples of agent reference delayed by `lag_ms` from `hist` without zero-filling on long replies.
+
+    Clamps negative lag estimates to 0 ms so estimation noise never zero-fills a short streaming hop.
+    """
+    lag_pos = max(0.0, lag_ms)
+    s = int(round(lag_pos * 16.0))
+    if 0 <= s <= len(hist) - win:
+        return hist[len(hist) - win - s : len(hist) - s]
+    return _shift_samples(hist[-win:], lag_pos)
+
+
 def _split_ready_sentence(buf: str, is_first: bool = False) -> tuple[str | None, str]:
     """Pop the next speakable clause/sentence from streaming LLM text (flushes first clause early)."""
     m = re.search(r"([.!?]+(?:\s+|$)|\n+)", buf)
@@ -227,11 +243,18 @@ def _split_ready_sentence(buf: str, is_first: bool = False) -> tuple[str | None,
 @app.on_event("startup")
 def _startup() -> None:
     global NANO, STT_PROC, STT_MOD, STT_DTYPE
-    log.info("Loading DuplexTurn-Nano INT8 ONNX (%s, %d CPU threads)...", DUPLEXTURN_MODEL, NANO_THREADS)
-    NANO = load_nano_onnx(DUPLEXTURN_MODEL, quantized=True, num_threads=NANO_THREADS)
-    z = np.zeros(WIN_SAMPLES, dtype=np.float32)
-    NANO.predict(z, None)
-    NANO.predict(z, z)
+    log.info("Loading DuplexTurn-Nano INT8 ONNX (%s, rev=%s, %d CPU threads)...", DUPLEXTURN_MODEL, DUPLEXTURN_REVISION, NANO_THREADS)
+    NANO = load_nano_onnx(DUPLEXTURN_MODEL, quantized=True, num_threads=NANO_THREADS, revision=DUPLEXTURN_REVISION)
+    if getattr(NANO, "is_streaming_v2", False):
+        st = NANO.create_stream_state()
+        z = np.zeros(NANO.tick_samples, dtype=np.float32)
+        NANO.step_stream(st, z, None, use_duplex=False)
+        st.reset()
+        NANO.step_stream(st, z, z, use_duplex=True)
+    else:
+        z = np.zeros(WIN_SAMPLES, dtype=np.float32)
+        NANO.predict(z, None)
+        NANO.predict(z, z)
 
     STT_DTYPE = torch.bfloat16 if STT_DEVICE == "cuda" else (torch.float16 if STT_DEVICE == "mps" else torch.float32)
     log.info("Loading Whisper STT (%s on %s, %s)...", WHISPER_MODEL, STT_DEVICE, STT_DTYPE)
@@ -277,12 +300,21 @@ class VoiceSession:
         }
         self.user_ring = np.zeros(WIN_SAMPLES, dtype=np.float32)
         self.agent_ring = np.zeros(WIN_SAMPLES, dtype=np.float32)
+        self.agent_hist = np.zeros(WIN_SAMPLES + HIST_EXTRA, dtype=np.float32)
         self.nano_state = NANO.create_stream_state() if (NANO is not None and getattr(NANO, "is_streaming_v2", False)) else None
+        self.hop_blocks = (
+            max(1, int(getattr(NANO, "tick_samples", 640)) // MIC_BLOCK)
+            if self.nano_state is not None
+            else 4
+        )
         self.turn_chunks: list[np.ndarray] = []
         self.speech_blocks = 0
         self.silence_blocks = 0
         self.block_count = 0
         self.barge_streak = 0
+        self.duplex_elapsed_ms = 0.0
+        self.ref_blocks = 0
+        self.epoch = 0
         self.has_active_agent_audio = False
 
         self.speaking = False
@@ -363,10 +395,16 @@ class VoiceSession:
 
             await self.send_json({"type": "endpoint", "transcript": transcript})
             self.speaking = True
+            self.epoch += 1
             self.barge_streak = 0
+            self.duplex_elapsed_ms = 0.0
+            self.ref_blocks = 0
             self.has_active_agent_audio = False
             self.user_ring.fill(0.0)
             self.agent_ring.fill(0.0)
+            self.agent_hist.fill(0.0)
+            if self.nano_state is not None:
+                self.nano_state = NANO.create_stream_state()
             self._last_reply_text = ""
             self.history.append({"role": "user", "content": transcript})
             if len(self.history) > 17:
@@ -468,9 +506,15 @@ class VoiceSession:
             self.reply_task.cancel()
         self.speaking = False
         self.turn_busy = False
+        self.epoch += 1
         self.barge_streak = 0
+        self.duplex_elapsed_ms = 0.0
+        self.ref_blocks = 0
         self.has_active_agent_audio = False
         self.agent_ring.fill(0.0)
+        self.agent_hist.fill(0.0)
+        if self.nano_state is not None:
+            self.nano_state = NANO.create_stream_state()
         keep = self.user_ring[-9600:].copy()
         self.turn_chunks = [keep]
         self.speech_blocks = 12
@@ -498,12 +542,18 @@ class VoiceSession:
                     seg16 = np.pad(seg16, (0, MIC_BLOCK - len(seg16)))
                 a = seg16
                 if not self.has_active_agent_audio:
+                    self.epoch += 1
                     self.user_ring.fill(0.0)
                     self.agent_ring.fill(0.0)
+                    self.agent_hist.fill(0.0)
                     self.user_ring[-MIC_BLOCK:] = u
+                    self.duplex_elapsed_ms = 0.0
+                    self.ref_blocks = 0
+                    self.barge_streak = 0
                     if self.nano_state is not None:
-                        self.nano_state.reset()
+                        self.nano_state = NANO.create_stream_state()
                 self.has_active_agent_audio = True
+                self.ref_blocks += 1
                 # Reveal each sentence's caption in sync with actual iPhone playback (150 ms lead-in)
                 ms = self.caption_milestones.get(reply_id)
                 if ms:
@@ -514,6 +564,8 @@ class VoiceSession:
                     self.caption_emitted[reply_id] = idx
         self.agent_ring[:-MIC_BLOCK] = self.agent_ring[MIC_BLOCK:]
         self.agent_ring[-MIC_BLOCK:] = a
+        self.agent_hist[:-MIC_BLOCK] = self.agent_hist[MIC_BLOCK:]
+        self.agent_hist[-MIC_BLOCK:] = a
 
         rms = float(np.sqrt(np.mean(u * u)))
         if self.post_play_guard_blocks > 0:
@@ -536,7 +588,7 @@ class VoiceSession:
                     self.turn_chunks.pop(0)
 
         self.block_count += 1
-        if self.block_count % HOP_BLOCKS != 0:
+        if self.block_count % self.hop_blocks != 0:
             return
 
         use_duplex = self.speaking and self.has_active_agent_audio
@@ -544,30 +596,37 @@ class VoiceSession:
         a_snap = None
         lag_just_jumped = False
         est_r = 0.0
+        hop_samples = MIC_BLOCK * self.hop_blocks
+        a_hop = None
         if use_duplex:
-            a_raw = self.agent_ring.copy()
-            est_ms, est_r = _estimate_echo_lag_ms(u_snap, a_raw, max_lag_ms=450)
-            if est_r >= 0.50:
-                if self.echo_lag_ms is None:
-                    self.echo_lag_ms = est_ms
-                    lag_just_jumped = True
-                elif est_r >= 0.72 and abs(est_ms - self.echo_lag_ms) >= 60.0:
-                    self.echo_lag_ms = est_ms
-                    lag_just_jumped = True
-                else:
-                    self.echo_lag_ms = 0.85 * self.echo_lag_ms + 0.15 * est_ms
-                if self.last_logged_lag_ms is None or abs(self.echo_lag_ms - self.last_logged_lag_ms) >= 30.0:
-                    log.info("Echo lag aligned: %+.0f ms (r=%.2f)", self.echo_lag_ms, est_r)
-                    self.last_logged_lag_ms = self.echo_lag_ms
-            lag_use = self.echo_lag_ms if self.echo_lag_ms is not None else 0.0
-            a_snap = _shift_samples(a_raw, lag_use)
-            if lag_just_jumped and self.nano_state is not None:
-                self.nano_state.reset()
+            hist_snap = self.agent_hist.copy()
+            a_raw = hist_snap[-WIN_SAMPLES:]
+            if self.ref_blocks >= 50:
+                est_ms, est_r = _estimate_echo_lag_ms(u_snap, a_raw, max_lag_ms=450)
+                if est_r >= 0.50:
+                    est_ms = max(0.0, est_ms)
+                    if self.echo_lag_ms is None:
+                        self.echo_lag_ms = est_ms
+                        lag_just_jumped = True
+                    elif est_r >= 0.72 and abs(est_ms - self.echo_lag_ms) >= 60.0:
+                        self.echo_lag_ms = est_ms
+                        lag_just_jumped = True
+                    else:
+                        self.echo_lag_ms = 0.85 * self.echo_lag_ms + 0.15 * est_ms
+                    if self.last_logged_lag_ms is None or abs(self.echo_lag_ms - self.last_logged_lag_ms) >= 30.0:
+                        log.info("Echo lag aligned: %+.0f ms (r=%.2f)", self.echo_lag_ms, est_r)
+                        self.last_logged_lag_ms = self.echo_lag_ms
+            lag_use = max(0.0, self.echo_lag_ms if self.echo_lag_ms is not None else 0.0)
+            a_snap = _align_reference(hist_snap, lag_use, WIN_SAMPLES)
+            a_hop = _align_reference(hist_snap, lag_use, hop_samples).copy()
 
-        hop_samples = MIC_BLOCK * HOP_BLOCKS
         u_hop = u_snap[-hop_samples:].copy()
-        a_hop = a_snap[-hop_samples:].copy() if (use_duplex and a_snap is not None) else None
-        out = await asyncio.to_thread(_nano_predict, u_snap, a_snap, self.nano_state, u_hop, a_hop, use_duplex)
+        tick_epoch = self.epoch
+        state_ref = self.nano_state
+        outs = await asyncio.to_thread(_nano_predict, u_snap, a_snap, state_ref, u_hop, a_hop, use_duplex)
+        if self._closed or tick_epoch != self.epoch:
+            return
+        out = outs[-1]
         p_end = float(out["eou"][0])
         p_bc = float(out["bargein"][1]) if use_duplex else 0.0
         p_int = float(out["bargein"][2]) if use_duplex else 0.0
@@ -581,13 +640,29 @@ class VoiceSession:
         })
 
         if self.speaking:
-            if use_duplex and not lag_just_jumped and rms >= 0.012 and p_int >= self.thresholds["barge_thr"] and p_int > p_bc:
-                self.barge_streak += 1
-                if self.barge_streak >= 3:
-                    log.info("BARGE-IN confirmed (3 ticks: p_int=%.2f, p_bc=%.2f)", p_int, p_bc)
-                    await self.trigger_barge_in()
-            else:
-                self.barge_streak = 0
+            tick_ms = float(getattr(NANO, "tick_ms", 40.0)) if self.nano_state is not None else (hop_samples * 1000.0 / MIC_SR)
+            for o_tick in outs:
+                if use_duplex:
+                    self.duplex_elapsed_ms += tick_ms
+                if (
+                    use_duplex
+                    and self.duplex_elapsed_ms + 1e-6 >= BARGEIN_WARMUP_MS
+                    and not lag_just_jumped
+                    and rms >= 0.012
+                    and float(o_tick["bargein"][2]) >= self.thresholds["barge_thr"]
+                    and float(o_tick["bargein"][2]) > float(o_tick["bargein"][1])
+                ):
+                    self.barge_streak += 1
+                    if self.barge_streak >= 3:
+                        log.info(
+                            "BARGE-IN confirmed (3 ticks: p_int=%.2f, p_bc=%.2f)",
+                            float(o_tick["bargein"][2]),
+                            float(o_tick["bargein"][1]),
+                        )
+                        await self.trigger_barge_in()
+                        return
+                else:
+                    self.barge_streak = 0
             return
 
         if self.turn_busy:
@@ -632,8 +707,14 @@ class VoiceSession:
                             self.caption_emitted[rid] = len(ms)
                         self.speaking = False
                         self.has_active_agent_audio = False
+                        self.epoch += 1
+                        self.duplex_elapsed_ms = 0.0
+                        self.ref_blocks = 0
                         self.user_ring.fill(0.0)
                         self.agent_ring.fill(0.0)
+                        self.agent_hist.fill(0.0)
+                        if self.nano_state is not None:
+                            self.nano_state = NANO.create_stream_state()
                         self.post_play_guard_blocks = 12  # 240 ms speakerphone echo-tail guard
                         await self.send_json({"type": "turn_done", "barged": False})
                 except ValueError:
