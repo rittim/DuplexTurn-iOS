@@ -2,9 +2,9 @@
 
 **Website & Live Browser Demo:** [duplexturn.ai](https://duplexturn.ai) | **Weights (Hugging Face):** [neilonix88/DuplexTurn](https://huggingface.co/neilonix88/DuplexTurn) | **Model & Python SDK:** [rittim/DuplexTurn](https://github.com/rittim/DuplexTurn)
 
-A native SwiftUI full-duplex voice assistant client for iOS (**iOS 18+**, zero third-party SPM dependencies) built as the companion mobile app for **DuplexTurn**, paired with a drop-in Python reference server (`server/voice_assistant_server.py`) powered by `DuplexTurn-Nano v2.1` (24.4 MB duplex / 21.0 MB EoU INT8 ONNX CPU, 40 ms native tick: `1.30 / 1.57 ms` isolated or `1.43 / 1.73 ms` dual-graph on 4 CPU threads, ~2x v2.0's per-second CPU cost because ticks fire every 40 ms) + any OpenAI-compatible LLM.
+A native SwiftUI full-duplex voice assistant client for iOS (**iOS 18+**, zero third-party SPM dependencies) built as the companion mobile app for **DuplexTurn**, paired with a drop-in Python reference server (`server/voice_assistant_server.py`) powered by `DuplexTurn-Nano v2` (audited `v2.1` weights, 24.4 MB duplex / 21.0 MB EoU INT8 ONNX CPU, 40 ms native tick: `1.30 / 1.57 ms` isolated or `1.43 / 1.73 ms` dual-graph on 4 CPU threads) + any OpenAI-compatible LLM.
 
-> **Release status:** `DuplexTurn v2.1` is live on Hugging Face (`neilonix88/DuplexTurn`, pinned weights revision `bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8`). Set `DUPLEXTURN_MODEL=neilonix88/DuplexTurn` and `DUPLEXTURN_REVISION=bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8` (or point `DUPLEXTURN_MODEL` at a local v2.1 ONNX directory).
+> **Release status:** All four `DuplexTurn v2` (`2.3.0`) tiers (`Ultra`, `Large v2`, `Small v2`, and audited `Nano v2 =v2.1`) are live on Hugging Face (`neilonix88/DuplexTurn`, pinned weights commit `revision="6a27d9c27e9a06edd3d9828b8773257bd5d91732"`). Set `DUPLEXTURN_MODEL=neilonix88/DuplexTurn` and `DUPLEXTURN_REVISION=6a27d9c27e9a06edd3d9828b8773257bd5d91732` (or point `DUPLEXTURN_MODEL` at a local ONNX directory).
 
 ## Highlights
 
@@ -32,14 +32,14 @@ Run against **Ollama** (local), **OpenAI**, or any OpenAI-compatible endpoint:
 ```bash
 # Example A: Local Ollama (auto-downloads Nano v2.1 from Hugging Face)
 export DUPLEXTURN_MODEL=neilonix88/DuplexTurn
-export DUPLEXTURN_REVISION=bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8
+export DUPLEXTURN_REVISION=6a27d9c27e9a06edd3d9828b8773257bd5d91732
 export LLM_BASE_URL=http://localhost:11434/v1
 export LLM_MODEL=llama3.2
 python server/voice_assistant_server.py
 
 # Example B: OpenAI
 export DUPLEXTURN_MODEL=neilonix88/DuplexTurn
-export DUPLEXTURN_REVISION=bbbeb0155a2c80a75b7bb04d4cf3fde1d84166f8
+export DUPLEXTURN_REVISION=6a27d9c27e9a06edd3d9828b8773257bd5d91732
 export LLM_BASE_URL=https://api.openai.com/v1
 export LLM_API_KEY=sk-...
 export LLM_MODEL=gpt-4o-mini
